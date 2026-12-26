@@ -65,8 +65,9 @@ function show(){
   document.getElementById("save").onclick=()=>{
     for(const k of ["goal","horizon","risk"])profile[k]=document.getElementById(k).value;
     profile.horizon=parseInt(profile.horizon)||0;
+    if(!profile.goal||profile.horizon<1||!profile.risk){alert("Fill in all three: goal, years and risk appetite.");return}
     try{localStorage.profile=JSON.stringify(profile)}catch(e){}
-    load();
+    load().then(()=>alert("Goals saved. Check the View column under Holdings."));
   };
 }
 onhashchange=()=>data&&show();
