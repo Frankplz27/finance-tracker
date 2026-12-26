@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Personal Finance Tracker</title>
+<style>
+:root{--bg:#f3f6f8;--ink:#14243a;--line:#c5d0da;--blue:#1f5fa8;--up:#17714a;--down:#b3332b}
+@media(prefers-color-scheme:dark){:root{--bg:#101a27;--ink:#e6edf4;--line:#31445b;--blue:#7db4f0;--up:#5fcf9b;--down:#ff8a80}}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;max-width:920px;margin:auto;padding:16px}
+h1,h2{font-family:Georgia,serif;font-weight:400}h2{margin-top:32px;border-bottom:2px solid var(--ink)}
+a{color:var(--blue)}.sample{border:2px dashed var(--down);padding:6px 10px;font-weight:600}
+.big{font:40px Georgia,serif}.row{display:flex;flex-wrap:wrap;gap:8px 32px}.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:right}
+td:first-child,th:first-child{text-align:left}.up{color:var(--up)}.down{color:var(--down)}
+input,select,button{font:inherit;padding:5px}svg{width:100%;height:auto;border-bottom:1px solid var(--line)}
+</style>
+<p class="sample">SAMPLE DATA. These are not your holdings or real market prices.</p>
+<main id="app">Loading your dashboard…</main>
+<script>
+const $=document.getElementById("app");
+const rs=n=>(n<0?"−":"")+"₹"+Math.abs(Math.round(n)).toLocaleString("en-IN");
+const pc=n=>n==null?"Missing":n+"%";
+const sign=n=>n<0?"down":"up";
+const tone=l=>l=="Outperforming"?"up":l=="Underperforming"?"down":"";
+const table=(head,rows)=>`<div class="wrap"><table><tr>${head.map(h=>`<th>${h}`).join("")}${rows.map(r=>`<tr>${r.map(c=>`<td>${c}`).join("")}`).join("")}</table></div>`;
+let profile={};try{profile=JSON.parse(localStorage.profile||"{}")}catch(e){}
+let data;
+
+async function load(){
+  const res=await fetch("/api/portfolio?"+new URLSearchParams(profile));
+  if(!res.ok){$.textContent="Could not load data. Reload the page and sign in again.";return}
+  data=await res.json();show();
+}
+function chart(h){
+  const a=h.own_series.map(v=>v/h.own_series[0]*100),b=h.bench_series.map(v=>v/h.bench_series[0]*100);
+  const lo=Math.min(...a,...b),hi=Math.max(...a,...b);
+  const line=(s,c,d)=>`<polyline fill="none" stroke="var(${c})" stroke-width="2" stroke-dasharray="${d}" points="${s.map((v,i)=>`${i/(s.length-1)*600},${190-(v-lo)/(hi-lo||1)*180}`).join(" ")}"/>`;
+  return `<svg viewBox="0 0 600 200" role="img" aria-label="Holding against benchmark">${line(a,"--blue","")}${line(b,"--ink","5 4")}</svg><p>Solid: holding. Dashed: benchmark. Both start at 100.</p>`;
+}
+function detail(h){
+  const x=h.analysis;
+  return `<p><a href="#">Back to dashboard</a></p><h1>${h.name}</h1>
+  <p>${rs(h.value)}, ${h.weight}% of portfolio. Profit or loss <span class="${sign(h.pnl)}">${rs(h.pnl)}</span></p>${chart(h)}
+  <h2>Returns against benchmark</h2>${table(["Period","Holding","Benchmark","Result"],h.returns.map(r=>[r.period,pc(r.own),pc(r.bench),`<span class="${tone(r.label)}">${r.label}</span>`]))}
+  <p>Rule: a gap above ±2 points (1M), ±3 (6M) or ±4 (longer) counts as out- or underperforming. Returns over 12 months are annualised.</p>
+  <h2>Key ratios</h2>${table(["Ratio","Value"],Object.entries(h.ratios).map(([k,v])=>[k,v??"Missing"]))}
+  <h2>View: ${x.verdict}</h2><p>Confidence: ${x.confidence}. Data date: ${data.date}.</p>
+  <p><b>Reasons:</b> ${x.reasons.join(" ")}</p><p><b>Risks:</b> ${x.risks.join(" ")}</p><p>Not investment advice. No return is guaranteed.</p>`;
+}
+function home(){
+  const d=data;
+  return `<h1>Personal Finance Tracker</h1><div class="big">${rs(d.value)}</div>
+  <div class="row"><span>Invested ${rs(d.invested)}</span><span class="${sign(d.today)}">Today ${rs(d.today)}</span><span class="${sign(d.pnl)}">Total P&amp;L ${rs(d.pnl)}</span><span>XIRR ${pc(d.xirr)}</span></div>
+  <p>Net worth here covers these holdings only. Data date: ${d.date}${d.stale?" (stale)":""}</p>
+  <h2>This week: top 3 to look at</h2><ol>${d.alerts.slice(0,3).map(a=>`<li>${a}`).join("")||"<li>No alerts."}</ol>
+  <details><summary>All ${d.alerts.length} alerts</summary><ul>${d.alerts.map(a=>`<li>${a}`).join("")}</ul></details>
+  <h2>Holdings</h2>${table(["Name","Value","P&L","1Y result","View"],d.holdings.map(h=>[`<a href="#${h.id}">${h.name}</a>`,rs(h.value),`<span class="${sign(h.pnl)}">${rs(h.pnl)}</span>`,h.returns[2].label,h.analysis.verdict]))}
+  <h2>Allocation</h2><div class="row">${Object.entries(d.allocation).map(([g,v])=>{const t=Object.values(v).reduce((a,b)=>a+b,0);return `<div><b>${g}</b>${Object.entries(v).map(([k,n])=>`<div>${k}: ${(n/t*100).toFixed(0)}%</div>`).join("")}</div>`}).join("")}</div>
+  <h2>Your goals</h2><p>${d.profile_complete?"Saved on this browser.":"Fill these in before any Add or Reduce suggestion appears."}</p>
+  <div class="row"><input id="goal" placeholder="Goal, e.g. house deposit" aria-label="Goal"><input id="horizon" type="number" min="1" placeholder="Years" aria-label="Time horizon in years"><select id="risk" aria-label="Risk appetite"><option value="">Risk appetite</option><option>low</option><option>medium</option><option>high</option></select><button id="save">Save goals</button></div>`;
+}
+function show(){
+  const h=data.holdings.find(h=>h.id==location.hash.slice(1));
+  $.innerHTML=h?detail(h):home();
+  if(h)return;
+  for(const k of ["goal","horizon","risk"])document.getElementById(k).value=profile[k]||"";
+  document.getElementById("save").onclick=()=>{
+    for(const k of ["goal","horizon","risk"])profile[k]=document.getElementById(k).value;
+    profile.horizon=parseInt(profile.horizon)||0;
+    try{localStorage.profile=JSON.stringify(profile)}catch(e){}
+    load();
+  };
+}
+onhashchange=()=>data&&show();
+load();
+</script>
